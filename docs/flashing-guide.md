@@ -182,14 +182,40 @@ Debian Bookworm 镜像中 `connman.service` 与 `NetworkManager.service` 可能*
   echo "127.0.1.1 edison" | sudo tee -a /etc/hosts
   ```
 
-### 5.5 系统无法启动但 U-Boot 正常（内置救援 Shell）
+### 5.5 刷机后推荐优化与常见无害日志说明
+
+1. **Btrfs 根分区在线扩容（1.77 GiB → 3.6 GiB）**：
+   预编译 Btrfs 镜像默认只占约 `1.77 GiB`，安装 `btrfs-progs` 后可在线扩容占满整个 eMMC 分区：
+   ```bash
+   sudo apt-get install -y btrfs-progs wireless-regdb iw
+   sudo btrfs filesystem resize max /
+   df -h /
+   ```
+2. **消除 `dpkg` 的 `lts-r0` 版本号 warning**：
+   `edison-fw` 打包的内核模块版本为 `lts-r0`（不以数字开头），会导致 `apt` 每次输出大量无害 warning。可用以下命令规范化：
+   ```bash
+   sudo cp /var/lib/dpkg/status /var/lib/dpkg/status.bak
+   sudo sed -i -e 's/^Version: lts-r0$/Version: 6.12.3-lts-r0/' -e 's/(= lts-r0)/(= 6.12.3-lts-r0)/g' /var/lib/dpkg/status
+   sudo dpkg --audit
+   ```
+3. **消除 SSH 登录 `pam_env` 警告 & `connman` 自动联动重连**：
+   ```bash
+   printf "LANG=C.UTF-8\n" | sudo tee /etc/default/locale
+   sudo mkdir -p /etc/systemd/system/connman.service.d
+   printf "[Unit]\nPartOf=wpa_supplicant.service\nAfter=wpa_supplicant.service\n" | sudo tee /etc/systemd/system/connman.service.d/wpa-sync.conf
+   sudo systemctl daemon-reload
+   ```
+4. **`dmesg` 中常见无害日志（无需处理）**：
+   `8250_mid failed with error -16`、`fail to initialize ptp_kvm`、`Initramfs unpacking failed`、`pca953x i2c-INT3491 failed (-121)`、`sof-audio SOF firmware not found`、`brcmfmac no clm_blob/txcap_blob`、`bluetoothd Failed to init vcp/mcp/bap plugin` 均为正常硬件探测或可选组件缺失日志，不影响系统稳定性。
+
+### 5.6 系统无法启动但 U-Boot 正常（内置救援 Shell）
 上电时在串口终端狂按 `<ESC>` 中断启动进入 U-Boot 命令行，执行：
 ```text
 run do_rescue
 ```
 即可进入 `boot` 分区（`/dev/mmcblk0p7`）中的 `initrd` 救援系统（内置 `busybox`、`btrfs-tools`、`e2fsprogs`、`parted`）。
 
-### 5.6 U-Boot 损坏 / 彻底变砖（`xFSTK` 底层恢复）
+### 5.7 U-Boot 损坏 / 彻底变砖（`xFSTK` 底层恢复）
 如果串口无任何 U-Boot 输出且 `flashall.sh` 无法检测到 DFU 设备，需使用 Edison 底层微内核模式恢复：
 1. 从社区仓库编译或安装 `xFSTK`：[https://github.com/edison-fw/xFSTK](https://github.com/edison-fw/xFSTK)
 2. 在 `toFlash/` 目录执行：
