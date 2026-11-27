@@ -116,30 +116,80 @@ sudo ./flashall.sh
 
 ---
 
-## 5. 故障救援与救砖指南
+## 5. 实测排错、故障救援与救砖指南
 
-### 5.0 已知问题：`bookworm-433206d9.7z` 启动后无法加载 Wi-Fi 等内核模块
+### 5.1 已知问题：`bookworm-433206d9.7z` 启动后无法加载 Wi-Fi 等内核模块
 如果刷入预编译的 `bookworm-433206d9.7z` 后串口出现：
 ```text
 module (missing .modinfo section or name field): Only one .gnu.linkonce.this_module section must exist.
 ```
+且 `rfkill list` 为空、`modprobe -v brcmfmac` 指向 `.debug/brcmfmac.ko`：
 原因是该镜像的 `/lib/modules/$(uname -r)/` 中残留了 Yocto 生成的 `.debug/` 调试符号目录，`depmod` 误将 `.debug/*.ko` 写入了模块索引，导致 `modprobe` 加载了调试符号文件而非真正的 `.ko` 驱动。
 
-在 Edison 串口终端执行以下两条命令清除 `.debug` 目录并重建模块索引，然后重启即可彻底修复（Wi-Fi、蓝牙、USB 等所有驱动都会恢复）：
+**修复方法**（清除 `.debug` 目录、重建模块索引并重启）：
 ```bash
 find /lib/modules/$(uname -r) -type d -name ".debug" -exec rm -rf {} +
 depmod -a
 reboot
 ```
 
-### 5.1 系统无法启动但 U-Boot 正常（内置救援 Shell）
+### 5.2 Wi-Fi 频繁掉线 / 卡在 `*Aa` / MAC 变为随机地址（`connman` 与 `NetworkManager` 冲突）
+Debian Bookworm 镜像中 `connman.service` 与 `NetworkManager.service` 可能**同时运行**。两者会抢占 `wlan0` 和 `wpa_supplicant`（日志中可见 `Reject scan trigger since one is already pending`、`wlan0` MAC 频繁随机变化并被强制 `DOWN`、`connmanctl services` 卡在 `*Aa` 关联状态，以及 `/etc/resolv.conf` 失效导致 `Temporary failure resolving`）。
+
+**同一台机器只能保留一个网络管理器，二选一即可**：
+
+- **方案 A：保留 `connman`（默认，更轻量，兼容 Edison 原生 `usb0` Gadget 与按键 AP 热点脚本）**
+  ```bash
+  systemctl disable --now NetworkManager NetworkManager-wait-online 2>/dev/null || true
+  ln -sf /run/connman/resolv.conf /etc/resolv.conf
+  systemctl restart wpa_supplicant connman
+  ```
+- **方案 B：保留 `NetworkManager`（更习惯 `nmcli` / `nmtui`、静态 IP、VPN 等）**
+  ```bash
+  systemctl disable --now connman
+  systemctl enable --now NetworkManager
+  # 关闭扫描时随机 MAC，避免部分路由器异常
+  mkdir -p /etc/NetworkManager/conf.d
+  printf "[device]\nwifi.scan-rand-mac-address=no\n" > /etc/NetworkManager/conf.d/wifi-mac.conf
+  systemctl restart NetworkManager
+  # 一行连接 Wi-Fi（或运行 nmtui 交互配网）
+  nmcli dev wifi connect "<SSID>" password "<密码>"
+  ```
+
+> **提示**：如遇大流量下载（如 `apt upgrade`）时 BCM43340 Wi-Fi 掉线，可关闭 Wi-Fi 省电并确认供电充足：
+> ```bash
+> iw dev wlan0 set power_save off 2>/dev/null || iwconfig wlan0 power off
+> ```
+
+### 5.3 `connmanctl` 连接 Wi-Fi 常见报错
+- **报错 `Method "Connect" ... doesn't exist`**：`connect` 参数必须是 `services` 输出右侧完整的 Service ID（如 `wifi_784b87a7a98f_..._managed_psk`，支持按 `Tab` 补全），不能直接填 Wi-Fi 名称。
+- **报错 `Error /net/connman/service/...: Not registered`**：在 bash 中直接执行单条 `connmanctl connect ...` 时未注册密码代理（Agent）。必须先进入交互模式开启 `agent on`：
+  ```text
+  connmanctl
+  agent on
+  connect wifi_<你的WiFi服务ID>
+  ```
+
+### 5.4 `apt update` 报错 HTTPS 证书 `not yet valid` 与 `sudo` 主机名警告
+- **HTTPS 证书报 `The certificate chain uses not yet valid certificate`**：Edison 无 RTC 纽扣电池，掉电后系统时间会归零导致 TLS 校验证书失败。先校时并启用 NTP：
+  ```bash
+  sudo date -u -s "$(wget -qSO- --max-redirect=0 http://deb.debian.org 2>&1 | grep -i '^  Date:' | cut -d' ' -f5-8)"
+  sudo timedatectl set-ntp true
+  ```
+  （也可直接 `sudo date -s "YYYY-MM-DD HH:MM:SS"` 手动设置，联网后建议安装 `systemd-timesyncd`。）
+- **警告 `sudo: unable to resolve host edison`**：将主机名写入 `/etc/hosts`：
+  ```bash
+  echo "127.0.1.1 edison" | sudo tee -a /etc/hosts
+  ```
+
+### 5.5 系统无法启动但 U-Boot 正常（内置救援 Shell）
 上电时在串口终端狂按 `<ESC>` 中断启动进入 U-Boot 命令行，执行：
 ```text
 run do_rescue
 ```
 即可进入 `boot` 分区（`/dev/mmcblk0p7`）中的 `initrd` 救援系统（内置 `busybox`、`btrfs-tools`、`e2fsprogs`、`parted`）。
 
-### 5.2 U-Boot 损坏 / 彻底变砖（`xFSTK` 底层恢复）
+### 5.6 U-Boot 损坏 / 彻底变砖（`xFSTK` 底层恢复）
 如果串口无任何 U-Boot 输出且 `flashall.sh` 无法检测到 DFU 设备，需使用 Edison 底层微内核模式恢复：
 1. 从社区仓库编译或安装 `xFSTK`：[https://github.com/edison-fw/xFSTK](https://github.com/edison-fw/xFSTK)
 2. 在 `toFlash/` 目录执行：
