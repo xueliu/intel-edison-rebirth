@@ -1,0 +1,54 @@
+{
+  "project": "edison-fw/meta-intel-edison",
+  "release_tag": "scarthgap",
+  "release_name": "Scarthgap (Yocto 5.0.8 LTS)",
+  "published_at": "2025-04-05T21:07:25Z",
+  "kernel": "Linux 6.12.3 LTS (with 6.6.0 / 6.1.54-rt15 available in layer)",
+  "u_boot": "v2024.10",
+  "release_url": "https://github.com/edison-fw/meta-intel-edison/releases/tag/scarthgap",
+  "assets": {
+    "bookworm": {
+      "description": "Debian 12 (Bookworm) x86_64 full flashall image (U-Boot + kernel + btrfs/ext4 rootfs)",
+      "filename": "bookworm-433206d9.7z",
+      "arch": "x86_64",
+      "size_bytes": 435563988,
+      "sha256": "855709bfb4a2c13eeb8d952d8c5751754ddccf980186f43b8d017353f34636cb",
+      "url": "https://github.com/edison-fw/meta-intel-edison/releases/download/scarthgap/bookworm-433206d9.7z"
+    },
+    "yocto": {
+      "description": "Yocto 5.0.8 LTS (Scarthgap) x86_64 full flashall image (U-Boot + kernel + btrfs/ext4 rootfs)",
+      "filename": "edison-image-433206d9.7z",
+      "arch": "x86_64",
+      "size_bytes": 457913457,
+      "url": "https://github.com/edison-fw/meta-intel-edison/releases/download/scarthgap/edison-image-433206d9.7z"
+    },
+    "bookworm-snapshot": {
+      "description": "Debian 12 (Bookworm) x86_64 Btrfs OTA snapshot",
+      "filename": "edison-image-edison.bookworm.snapshot.7z",
+      "arch": "x86_64",
+      "size_bytes": 175216000,
+      "url": "https://github.com/edison-fw/meta-intel-edison/releases/download/scarthgap/edison-image-edison.bookworm.snapshot.7z"
+    },
+    "yocto-snapshot": {
+      "description": "Yocto Scarthgap x86_64 Btrfs OTA snapshot",
+      "filename": "edison-image-edison.snapshot.7z",
+      "arch": "x86_64",
+      "size_bytes": 170500000,
+      "url": "https://github.com/edison-fw/meta-intel-edison/releases/download/scarthgap/edison-image-edison.snapshot.7z"
+    },
+    "yocto-i686": {
+      "description": "Yocto Scarthgap i686 (32-bit) full flashall image",
+      "filename": "edison-image-250cb132.7z",
+      "arch": "i686",
+      "size_bytes": 460535000,
+      "url": "https://github.com/edison-fw/meta-intel-edison/releases/download/scarthgap/edison-image-250cb132.7z"
+    },
+    "sdk-x86_64": {
+      "description": "Cross-compile SDK installer for x86_64 (corei7-64)",
+      "filename": "poky-edison-glibc-x86_64-edison-image-corei7-64-edison-toolchain-5.0.8.sh",
+      "arch": "x86_64",
+      "size_bytes": 1313650000,
+      "url": "https://github.com/edison-fw/meta-intel-edison/releases/download/scarthgap/poky-edison-glibc-x86_64-edison-image-corei7-64-edison-toolchain-5.0.8.sh"
+    }
+  }
+}

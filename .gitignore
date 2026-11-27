@@ -1,0 +1,13 @@
+# Large firmware archives & extracted images (managed via scripts/download-firmware.sh)
+firmware/downloads/*.7z
+firmware/downloads/*.zip
+firmware/downloads/*.sh
+firmware/downloads/toFlash/
+firmware/extracted/
+
+# Local build artifacts / Yocto Docker workspace / temporary files
+build-workspace/
+tools/xfstk/build/
+*.log
+*.tmp
+.DS_Store
