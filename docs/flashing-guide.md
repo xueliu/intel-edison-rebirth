@@ -208,14 +208,78 @@ Debian Bookworm 镜像中 `connman.service` 与 `NetworkManager.service` 可能*
 4. **`dmesg` 中常见无害日志（无需处理）**：
    `8250_mid failed with error -16`、`fail to initialize ptp_kvm`、`Initramfs unpacking failed`、`pca953x i2c-INT3491 failed (-121)`、`sof-audio SOF firmware not found`、`brcmfmac no clm_blob/txcap_blob`、`bluetoothd Failed to init vcp/mcp/bap plugin` 均为正常硬件探测或可选组件缺失日志，不影响系统稳定性。
 
-### 5.6 系统无法启动但 U-Boot 正常（内置救援 Shell）
+### 5.6 系统打底配置（SSH 公钥 / Btrfs Swap / mDNS / 基线快照）
+
+1. **SSH 公钥免密登录与安全加固**：
+   - 在宿主机将公钥推送至 Edison：
+     ```bash
+     ssh-copy-id -i ~/.ssh/id_rsa.pub edison@<Edison_IP>
+     ```
+   - 验证免密登录后，务必在 Edison 上执行 `passwd` 修改初始弱密码（以及 `sudo passwd root` 修改 `root` 密码）。确认公钥登录稳定后，可按需在 `/etc/ssh/sshd_config.d/99-hardening.conf` 中设置 `PasswordAuthentication no` 关闭密码登录。
+
+2. **独立 Btrfs `@swap` 子卷（512 MiB Swapfile + 低 `swappiness`）**：
+   - 说明：`edison-fw` 预编译的 `6.12.3-edison-acpi-preempt-rt` 内核未启用 `zram` / `zswap` 模块；同时 Btrfs 禁止对包含活动 swapfile 的子卷拍快照，因此将 swapfile 单独放在顶层 `@swap` 子卷（挂载到 `/swap`）中，既防止 1GB 内存 OOM，又不影响 `@` 根子卷随时拍快照。
+   - 创建与持久化步骤：
+     ```bash
+     sudo mkdir -p /mnt/btrfs-top /swap
+     sudo mount -o subvolid=5 /dev/mmcblk0p8 /mnt/btrfs-top
+     sudo btrfs subvolume create /mnt/btrfs-top/@swap
+     sudo mount -o subvol=@swap,nodatacow,noatime /dev/mmcblk0p8 /swap
+     sudo btrfs filesystem mkswapfile --size 512M --uuid clear /swap/swapfile
+     sudo swapon /swap/swapfile
+     sudo umount /mnt/btrfs-top
+     ```
+   - 在 `/etc/fstab` 追加：
+     ```text
+     /dev/disk/by-partlabel/home /swap btrfs subvol=@swap,nodatacow,noatime 0 0
+     /swap/swapfile none swap defaults,pri=10 0 0
+     ```
+   - 降低交换倾向保护 eMMC 寿命（`/etc/sysctl.d/99-edison-swap.conf`）：
+     ```bash
+     printf "vm.swappiness=10\n" | sudo tee /etc/sysctl.d/99-edison-swap.conf
+     sudo sysctl -p /etc/sysctl.d/99-edison-swap.conf
+     ```
+
+3. **mDNS 局域网发现（`edison.local`）**：
+   ```bash
+   sudo apt-get install -y avahi-daemon libnss-mdns
+   sudo systemctl enable --now avahi-daemon
+   ```
+   > 若 Linux 宿主机（如 Kali）执行 `ping edison.local` 提示无法解析，请确认宿主机也启用了本地 `avahi-daemon`（`sudo systemctl enable --now avahi-daemon`）。
+
+4. **Btrfs 只读基线快照与回滚方法**：
+   - **查看现有子卷与快照**：
+     ```bash
+     sudo btrfs subvolume list /
+     ```
+   - **拍摄新的只读快照**（存放在顶层 `@snapshots` 子卷下）：
+     ```bash
+     sudo mkdir -p /mnt/btrfs-top
+     sudo mount -o subvolid=5 /dev/mmcblk0p8 /mnt/btrfs-top
+     sudo btrfs subvolume create /mnt/btrfs-top/@snapshots 2>/dev/null || true
+     sudo btrfs subvolume snapshot -r /mnt/btrfs-top/@ /mnt/btrfs-top/@snapshots/root-baseline-$(date +%Y%m%d)
+     sudo btrfs subvolume snapshot -r /mnt/btrfs-top/@home /mnt/btrfs-top/@snapshots/home-baseline-$(date +%Y%m%d)
+     sudo umount /mnt/btrfs-top
+     ```
+   - **从快照回滚根系统**（系统还能启动，或进入 U-Boot `run do_rescue` 救援 Shell 后均可操作）：
+     ```bash
+     mkdir -p /mnt/btrfs-top
+     mount -o subvolid=5 /dev/mmcblk0p8 /mnt/btrfs-top
+     mv /mnt/btrfs-top/@ /mnt/btrfs-top/@.broken
+     btrfs subvolume snapshot /mnt/btrfs-top/@snapshots/root-baseline-20261127 /mnt/btrfs-top/@
+     umount /mnt/btrfs-top
+     reboot
+     ```
+     > 回滚重启验证正常后，再挂载 `subvolid=5` 用 `btrfs subvolume delete /mnt/btrfs-top/@.broken` 释放旧系统空间。
+
+### 5.7 系统无法启动但 U-Boot 正常（内置救援 Shell）
 上电时在串口终端狂按 `<ESC>` 中断启动进入 U-Boot 命令行，执行：
 ```text
 run do_rescue
 ```
 即可进入 `boot` 分区（`/dev/mmcblk0p7`）中的 `initrd` 救援系统（内置 `busybox`、`btrfs-tools`、`e2fsprogs`、`parted`）。
 
-### 5.7 U-Boot 损坏 / 彻底变砖（`xFSTK` 底层恢复）
+### 5.8 U-Boot 损坏 / 彻底变砖（`xFSTK` 底层恢复）
 如果串口无任何 U-Boot 输出且 `flashall.sh` 无法检测到 DFU 设备，需使用 Edison 底层微内核模式恢复：
 1. 从社区仓库编译或安装 `xFSTK`：[https://github.com/edison-fw/xFSTK](https://github.com/edison-fw/xFSTK)
 2. 在 `toFlash/` 目录执行：
